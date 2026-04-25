@@ -146,6 +146,7 @@ done
 - 路徑編輯框（`cm_EditPath`）+ 新 hotkey `Alt+Shift+D`（`cm_PastePathAndGo`）支援：
   - **git-bash 路徑格式**：`/e/github/foo` → 自動轉成 `E:\github\foo`
   - **單/雙引號自動 strip**：`"E:\foo bar"` → `E:\foo bar`
+  - **`file://` URI**（瀏覽器網址列複製出來的本機路徑）：`file:///E:/foo/bar.html` → `E:\foo\bar.html`，支援 percent 解碼（`%20` → 空白、`%23` → `#` 等）
   - **檔案 → parent 目錄 + select 該檔案**（既有行為，整合進新流程）
   - **目錄 → 進入後游標落在第一個非 `..` 項目**
 - 修改檔案：
