@@ -439,6 +439,52 @@ var
     end;
   end;
 
+  function PercentDecode(const Src: String): String;
+  var
+    I, Len, Code: Integer;
+    HexStr: String;
+  begin
+    Result := '';
+    Len := Length(Src);
+    I := 1;
+    while I <= Len do
+    begin
+      if (Src[I] = '%') and (I + 2 <= Len) then
+      begin
+        HexStr := '$' + Src[I + 1] + Src[I + 2];
+        if TryStrToInt(HexStr, Code) then
+        begin
+          Result := Result + Chr(Code);
+          Inc(I, 3);
+          Continue;
+        end;
+      end;
+      Result := Result + Src[I];
+      Inc(I);
+    end;
+  end;
+
+  function TryStripFileURI(const S: String; out Stripped: String): Boolean;
+  var
+    Body: String;
+    SlashesEaten: Integer;
+  begin
+    Result := False;
+    if (Length(S) < 5) or (LowerCase(Copy(S, 1, 5)) <> 'file:') then Exit;
+    Body := Copy(S, 6, MaxInt);
+    // eat up to 2 leading slashes — covers "file:", "file:/", "file://"
+    SlashesEaten := 0;
+    while (SlashesEaten < 2) and (Length(Body) > 0) and (Body[1] = '/') do
+    begin
+      Delete(Body, 1, 1);
+      Inc(SlashesEaten);
+    end;
+    Stripped := PercentDecode(Body);
+    Result := True;
+  end;
+
+var
+  UriBody: String;
 begin
   Result := Trim(CollapseLineWraps(Trim(Path)));
   if Length(Result) >= 2 then
@@ -448,7 +494,21 @@ begin
       Result := Trim(Copy(Result, 2, Length(Result) - 2));
   end;
 
+  // file:// URI — e.g. "file:///E:/foo/bar.html" pasted from a browser
+  if TryStripFileURI(Result, UriBody) then
+    Result := UriBody;
+
 {$IFDEF MSWINDOWS}
+  // After file:// strip we may have "/E:/foo" — drop the leading slash before the drive letter
+  if (Length(Result) >= 3) and (Result[1] = '/') and
+     (Result[2] in ['A'..'Z', 'a'..'z']) and (Result[3] = ':') then
+    Delete(Result, 1, 1);
+
+  // After file:// strip / for any "X:/..." input, normalize separators
+  if (Length(Result) >= 2) and
+     (Result[1] in ['A'..'Z', 'a'..'z']) and (Result[2] = ':') then
+    Result := StringReplace(Result, '/', '\', [rfReplaceAll]);
+
   // git-bash / MSYS path: "/c", "/c/", "/c/Users/foo"
   if (Length(Result) >= 2) and (Result[1] = '/') and
      (Result[2] in ['A'..'Z', 'a'..'z']) and
