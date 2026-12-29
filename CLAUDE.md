@@ -165,6 +165,17 @@ Script 強制 `HEAD == custom/main` 才能 build，避免在 feature branch 上 
   5. **上游 `SetActiveFile(name)` 只在 current listing 找**：mkdir 完叫它 select 跨層的新目錄一定 silent miss（new dir 不在 panel 顯示中），體感像「啥都沒發生」。要嘛 navigate 進去，要嘛先把 panel 切到 parent 再 SetActiveFile。我們選前者。
   6. **GetPathType 有兩個版本**：`DCStrUtils.GetPathType` (free function) 認 Windows drive letter `E:` 為 absolute；`TFileSource.GetPathType` (default method) 只認 leading `/`。`TFileSystemFileSource.GetPathType` override 回去呼叫前者。寫 logic 時用前者比較不會被 base class 騙到。
 
+### 9. Link Overlay Icon (`feature/link-overlay-icon`)
+- junction、symlink（目錄與檔案）、`.lnk`、`.url` 的圖示左下角固定顯示檔案總管樣式的連結箭頭，詳細 / 簡短 / 縮圖三種檢視都有；不受「顯示覆蓋圖示」選項（`gIconOverlays`）控制，該選項在 Windows 只剩控制其他 shell overlay（OneDrive、git 等）
+- 箭頭取自 `SHGetStockIconInfo(SIID_LINK)`；圖示模式為「標準」或取不到時退回 theme 的 `emblem-symbolic-link`（`.lnk` / `.url` 則不顯示）
+- 修改檔案：
+  - `src/platform/upixmapmanager.pas` — `GetSystemLinkOverlay` / `DrawBitmapOverlay`（`gIconOverlays` 的判斷移到這裡面）
+  - `src/platform/win/ushlobjadditional.pas` — `SIID_LINK`
+  - `src/fileviews/ucolumnsfileview.pas`、`ubrieffileview.pas`、`uthumbfileview.pas` — 一律呼叫 `DrawBitmapOverlay`
+- **踩過的坑**：
+  1. 上游本來就認得 junction / symlink，也有箭頭，只是綁在 `gIconOverlays`，而它在 Windows 預設 `False`（逐檔查 shell overlay 較慢）。判斷 `IsLink` 不需要查 shell，所以能獨立出來。
+  2. `gIconOverlays = False` 時，失效連結的紅叉已由 `GetIconByFile` 合成進圖示，`DrawBitmapOverlay` 不可再畫一次。
+
 ---
 
 ## 開發 Tips & 踩過的坑總結
