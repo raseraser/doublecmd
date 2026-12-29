@@ -57,51 +57,25 @@ git checkout master && git merge upstream/master && git push origin master
 
 ### Build 指令
 
+**一律使用 `scripts/build-custom.sh`，不要手動敲 lazbuild。**
+
 ```bash
-LAZBUILD="C:/lazarus/lazbuild.exe"
-OPTS='--lazarusdir=C:/lazarus --compiler=C:/lazarus/fpc/3.2.2/bin/x86_64-win64/fpc.exe'
-
-# 1. Components
-for pkg in components/chsdet/chsdet.lpk \
-  components/multithreadprocs/multithreadprocslaz.lpk \
-  components/kascrypt/kascrypt.lpk \
-  components/doublecmd/doublecmd_common.lpk \
-  components/Image32/Image32.lpk \
-  components/KASToolBar/kascomp.lpk \
-  components/viewer/viewerpackage.lpk \
-  components/gifview/gifview.lpk \
-  components/synunihighlighter/synuni.lpk \
-  components/virtualterminal/virtualterminal.lpk; do
-  "$LAZBUILD" $OPTS "$pkg"
-done
-
-# 2. Plugins
-for pkg in plugins/wcx/base64/src/base64wcx.lpi \
-  plugins/wcx/deb/src/deb.lpi \
-  plugins/wcx/rpm/src/rpm.lpi \
-  plugins/wcx/sevenzip/src/sevenzipwcx.lpi \
-  plugins/wcx/unrar/src/unrar.lpi \
-  plugins/wcx/zip/src/zip.lpi \
-  plugins/wdx/rpm_wdx/src/rpm_wdx.lpi \
-  plugins/wdx/deb_wdx/src/deb_wdx.lpi \
-  plugins/wdx/audioinfo/src/AudioInfo.lpi \
-  plugins/wfx/ftp/src/ftp.lpi \
-  plugins/wlx/wmp/src/wmp.lpi \
-  plugins/wlx/preview/src/preview.lpi \
-  plugins/wlx/richview/src/richview.lpi; do
-  "$LAZBUILD" $OPTS "$pkg"
-done
-
-# 3. Main executable (release mode)
-"$LAZBUILD" $OPTS src/doublecmd.lpi --bm=release
+scripts/build-custom.sh              # build 主程式 + 部署到 E:\tools\doublecmd\
+scripts/build-custom.sh --full       # 同時重 build components/plugins（首次 / 依賴變更時）
+scripts/build-custom.sh --no-deploy  # 只 build 不部署
 ```
 
-產出：`doublecmd.exe`（專案根目錄）
+Script 強制 `HEAD == custom/main` 才能 build，避免在 feature branch 上 build 出「只有單一 feature 的 exe」（曾踩過：在 `feature/goto-paste-path` 上 build 後 deploy，使用者以為 tab-style / shift-letter 等 feature「失效」，其實是 exe 本來就沒包含）。
+
+可用 env 覆蓋：`LAZBUILD` / `FPC` / `LAZDIR` / `DEPLOY`。
+
+產出：`doublecmd.exe`（專案根目錄）+ 自動 copy 到 `$DEPLOY`（預設 `E:\tools\doublecmd\doublecmd.exe`）。如果目標 exe 正在執行，copy 會失敗並印 PowerShell kill 指令給使用者自己跑（不主動 kill）。
 
 ### Build 注意事項
 - `src/doublecmd.lpr` 使用 `{$R doublecmd.manifest.res}` 而非 `.rc`（windres workaround）
 - `packagefiles.xml` 是 Lazarus build cache，含本機路徑，不要 commit
-- Components 和 Plugins 只需首次或依賴變更時重新 build
+- Components 和 Plugins 只需首次或依賴變更時重新 build（用 `--full`）
+- `scripts/build-custom.sh` 只在 `custom/main` 維護，不會合進 feature branch / 上游
 
 ## 已有的自訂功能
 
@@ -145,13 +119,16 @@ done
 ### 7. Paste-Path Navigation (`feature/goto-paste-path`)
 - 路徑編輯框（`cm_EditPath`）+ 新 hotkey `Alt+Shift+D`（`cm_PastePathAndGo`）支援：
   - **git-bash 路徑格式**：`/e/github/foo` → 自動轉成 `E:\github\foo`
+  - **`~` 家目錄展開**：`~/.claude/data` → `C:\Users\<user>\.claude\data`（Windows 取 `USERPROFILE`，*nix 取 `$HOME`）。bare `~` 也能用；`~user/foo` 不展開
   - **單/雙引號自動 strip**：`"E:\foo bar"` → `E:\foo bar`
   - **`file://` URI**（瀏覽器網址列複製出來的本機路徑）：`file:///E:/foo/bar.html` → `E:\foo\bar.html`，支援 percent 解碼（`%20` → 空白、`%23` → `#` 等）
+  - **行折換 (line wrap) 合併**：原 paste 內含 `\n` + 後續空白縮排會被收回單行；wrap 處剛好碰到 `/` 或 `\` 時靜默 join，否則插入一個空格保留可能存在的真實檔名空格
+  - **多餘連續空格自動修復**：含 2+ 連續空格的路徑（terminal wrap padding 或排版誤差），逐 span 嘗試 collapse 0 / 1 空格組合，**只有當變體真實存在 (mbFileExists / mbDirectoryExists)** 才採用；不存在則保持原樣。例：`C:\Users\foo\.     claude\data` → `C:\Users\foo\.claude\data`
   - **檔案 → parent 目錄 + select 該檔案**（既有行為，整合進新流程）
   - **目錄 → 進入後游標落在第一個非 `..` 項目**
 - 修改檔案：
-  - `src/udcutils.pas` — `NormalizePastedPath()` helper（去引號 + git-bash 轉換）
-  - `src/filesources/ufilesourceutil.pas` — `NavigatePastedPath()` 共用導航函式
+  - `src/udcutils.pas` — `NormalizePastedPath()` helper（去引號 + git-bash 轉換 + line wrap 合併 + `~` 展開）；`RepairWhitespacePath()` helper（連續空格 collapse + 存在性驗證）
+  - `src/filesources/ufilesourceutil.pas` — `NavigatePastedPath()` 共用導航函式（local path 場景才呼叫 `RepairWhitespacePath`，避免動到 VFS 路徑）
   - `src/fileviews/ufileview.pas` — 新增 `RequestActiveFirstNonParent: Boolean` public property
   - `src/fileviews/uorderedfileview.pas` — `ConsumeFirstNonParentRequest()` 在 load 完成後選第一個非 `..`
   - `src/fileviews/ucolumnsfileview.pas` + `ufileviewwithgrid.pas` — `DisplayFileListChanged` 內 hook flag
@@ -168,6 +145,25 @@ done
      - `uglobs.pas` — 加 `AddIfNotExists` 預設 hotkey
      少了 fmain action → 按 hotkey 系統會 **「ding」** 但無作用（dispatcher 找不到 action）。
   4. **bump `hkVersion`**（`uglobs.pas`）才會讓 `LoadDefaultHotkeyBindings` 重跑進新預設 binding。判斷式是 `HotMan.Version < hkVersion`，沒 bump → 既有 install 的 `shortcuts.scf` 不會吃到新 hotkey。
+
+### 8. Mkdir Full-Path Support (`feature/mkdir-full-path`)
+- F7 (mkdir, `cm_MakeDir`) dialog 輸入支援完整路徑 + 自動建立中間缺失目錄（mkdir -p 行為）。輸入 normalize：
+  - **單/雙引號 strip**：`"E:\foo\bar"` → `E:\foo\bar`
+  - **git-bash 格式**：`/c/Users/foo/lora/raw` → `C:\Users\foo\lora\raw`
+  - **`~` 家目錄展開**：`~/projects/foo/bar` → `C:\Users\<user>\projects\foo\bar`
+  - **forward slash → backslash**（Windows）：`E:/foo/bar/raw/` → `E:\foo\bar\raw\`
+  - **自動建多層**：絕對或相對皆可，中間任意層數不存在都會被一次建起
+  - **建完自動 navigate 進新目錄**：若新目錄的 parent ≠ 目前 panel path（跨層或絕對路徑指他處），自動把 panel 切到新目錄。單層直接子目錄維持上游 `SetActiveFile`（cursor 移過去）行為
+- 修改檔案：
+  - `src/udcutils.pas` — `NormalizeMakeDirPath()` helper
+  - `src/umaincommands.pas` — `cm_MakeDir` 在 `ShowMkDir` 回傳後、`CreateCreateDirectoryOperation` 之前呼叫 normalize；尾段判斷新目錄是否跨層，決定 `SetActiveFile` 或 `CurrentPath :=`
+- **踩過的坑 / 根因分析**：
+  1. **`ForceDirectoriesUAC` 對 forward slash 是 silent failure**：它 loop 找 `PathDelim`（Windows = `\`）切 segment 建立每層。對 `E:/foo/bar/` 看不到任何 `\` → loop 完整跑完 → return `Result := True` 但啥都沒建。**必須先把 `/` 換 `\` 才能 work**。
+  2. **`ForceDirectoriesUAC` 對 `E:\` 起頭其實 OK**：Windows API `GetFileAttributesW('E:')` 回 0x10 (FILE_ATTRIBUTE_DIRECTORY) — 被視為 E 槽 current dir 存在，所以 loop 在 `E:` 跳過，從 `E:\foo` 開始建。原本懷疑會在 drive letter 死掉是錯的。
+  3. **`fmkdir.pas` dialog 只做 `TrimPath`**：只 trim 每段尾端的 whitespace/`.`（Windows），不做格式 normalize、不轉 `/`、不展開 `~`。所有 input normalize 都要在 cm_MakeDir 接收 sPath 後自己做。
+  4. **`ShowMkDir` dialog 預設值是 active file 的 NameNoExt**：如果游標在檔案上按 F7，預設帶該檔名（不是空白）。
+  5. **上游 `SetActiveFile(name)` 只在 current listing 找**：mkdir 完叫它 select 跨層的新目錄一定 silent miss（new dir 不在 panel 顯示中），體感像「啥都沒發生」。要嘛 navigate 進去，要嘛先把 panel 切到 parent 再 SetActiveFile。我們選前者。
+  6. **GetPathType 有兩個版本**：`DCStrUtils.GetPathType` (free function) 認 Windows drive letter `E:` 為 absolute；`TFileSource.GetPathType` (default method) 只認 leading `/`。`TFileSystemFileSource.GetPathType` override 回去呼叫前者。寫 logic 時用前者比較不會被 base class 騙到。
 
 ---
 
