@@ -123,6 +123,7 @@ type
     {$IF DEFINED(MSWINDOWS)}
     FSysImgList : THandle;
     FiSysDirIconID : PtrInt;
+    FiSysLinkOverlayID : PtrInt;
     FiEmblemPinned: PtrInt;
     FiEmblemOnline: PtrInt;
     FiEmblemOffline: PtrInt;
@@ -222,6 +223,7 @@ type
     function GetSystemFolderIcon: PtrInt;
     function GetSystemArchiveIcon: PtrInt;
     function GetSystemShortcutIcon: PtrInt; inline;
+    function GetSystemLinkOverlay: PtrInt;
     function GetSystemExecutableIcon: PtrInt; inline;
   {$ENDIF}
   {$IF DEFINED(UNIX) AND NOT (DEFINED(DARWIN) OR DEFINED(HAIKU))}
@@ -303,6 +305,8 @@ type
     function DrawBitmap(AFile: TDisplayFile; Canvas : TCanvas; X, Y, Width, Height: Integer) : Boolean;
     {en
        Draws overlay bitmap for a file.
+       On Windows the link overlay is drawn always, because it does not need
+       a (slow) shell request, all other overlays only when gIconOverlays is enabled.
        @param(AFile
               File for which is needed to draw the overlay icon.)
        @param(DirectAccess
@@ -1585,6 +1589,20 @@ begin
   end;
 end;
 
+function TPixMapManager.GetSystemLinkOverlay: PtrInt;
+var
+  psii: TSHStockIconInfo;
+begin
+  if not SHGetStockIconInfo(SIID_LINK, SHGFI_SYSICONINDEX, psii) then
+    Result:= -1
+  else begin
+    Result:= psii.iSysImageIndex + SystemIconIndexStart;
+{$IF DEFINED(LCLQT5)}
+    Result := CheckAddSystemIcon(Result);
+{$ENDIF}
+  end;
+end;
+
 function TPixMapManager.GetSystemShortcutIcon: PtrInt;
 begin
   Result:= GetSystemFileIcon('a.url');
@@ -1761,6 +1779,9 @@ begin
   FiDefaultIconID:=CheckAddThemePixmap('unknown');
   {$IF DEFINED(MSWINDOWS)}
   FiSysDirIconID := GetSystemFolderIcon;
+  FiSysLinkOverlayID := -1;
+  if gShowIcons > sim_standart then
+    FiSysLinkOverlayID := GetSystemLinkOverlay;
   if (Win32MajorVersion >= 10) then
   begin
     FiEmblemPinned:= CheckAddThemePixmap('emblem-cloud-pinned', I);
@@ -2114,11 +2135,23 @@ function TPixMapManager.DrawBitmapOverlay(AFile: TDisplayFile; DirectAccess: Boo
 var
   I: Integer;
 begin
+  Result:= False;
+{$IF NOT DEFINED(MSWINDOWS)}
+  if not gIconOverlays then Exit;
+{$ENDIF}
   if AFile.FSFile.IsLink then
     begin
       I:= gIconsSize div 2;
+      {$IF DEFINED(MSWINDOWS)}
+      // Link overlay from the system has the same size as a file icon
+      if FiSysLinkOverlayID >= 0 then
+        Result:= DrawBitmap(FiSysLinkOverlayID, Canvas, X, Y, gIconsSize, gIconsSize)
+      else
+      {$ENDIF}
       Result:= DrawBitmap(FiEmblemLinkID, Canvas, X, Y + I, I, I);
-      if Assigned(AFile.FSFile.LinkProperty) then
+      // When overlays are disabled then a broken link already
+      // has an icon with embedded emblem (see GetIconByFile)
+      if gIconOverlays and Assigned(AFile.FSFile.LinkProperty) then
       begin
         if not AFile.FSFile.LinkProperty.IsValid then
           Result:= DrawBitmap(FiEmblemUnreadableID, Canvas, X + I, Y + I, I, I);
@@ -2126,7 +2159,7 @@ begin
     end
   {$IF DEFINED(MSWINDOWS) OR DEFINED(RabbitVCS)}
   else
-    if DirectAccess then
+    if gIconOverlays and DirectAccess then
     begin
       if AFile.IconOverlayID >= SystemIconIndexStart then
         Result:= DrawBitmap(AFile.IconOverlayID
