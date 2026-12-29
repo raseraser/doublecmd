@@ -85,6 +85,7 @@ type
 
 const
   SIID_DRIVENET = 9;
+  SIID_LINK = 29;
   SIID_ZIPFILE = 105;
 
   PKEY_StorageProviderState: PROPERTYKEY = (fmtid: '{E77E90DF-6271-4F5B-834F-2DD1F245DDA4}'; pid: 3);
