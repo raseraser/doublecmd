@@ -2157,6 +2157,13 @@ begin
           Result:= DrawBitmap(FiEmblemUnreadableID, Canvas, X + I, Y + I, I, I);
       end;
     end
+  {$IF DEFINED(MSWINDOWS)}
+  // Shell shortcuts, when overlays are enabled the shell returns an overlay for them
+  else if (not gIconOverlays) and DirectAccess and (FiSysLinkOverlayID >= 0) and
+          (not AFile.FSFile.IsDirectory) and
+          (SameText(AFile.FSFile.Extension, 'lnk') or SameText(AFile.FSFile.Extension, 'url')) then
+    Result:= DrawBitmap(FiSysLinkOverlayID, Canvas, X, Y, gIconsSize, gIconsSize)
+  {$ENDIF}
   {$IF DEFINED(MSWINDOWS) OR DEFINED(RabbitVCS)}
   else
     if gIconOverlays and DirectAccess then
